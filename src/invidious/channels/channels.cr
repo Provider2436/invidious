@@ -244,6 +244,13 @@ module Invidious::Channels::Channels
         views:              views,
       })
 
+      # [custom fork] Shorts are linked as "/shorts/<id>" in the RSS feed.
+      # Members-only status is only known if the video is on the channel's "Videos" tab.
+      is_short = entry.xpath_node("default:link[@rel='alternate']", namespaces)
+        .try &.["href"]?.try &.includes?("/shorts/")
+      Invidious::Database::ChannelVideoFlags.upsert(video_id,
+        is_short == true, channel_video.try &.badges.members_only?)
+
       LOGGER.trace("fetch_channel: #{ucid} : video #{video_id} : Updating or inserting video")
 
       # We don't include the 'premiere_timestamp' here because channel pages don't include them,
@@ -266,6 +273,8 @@ module Invidious::Channels::Channels
         count = 0
         videos.select(SearchVideo).each do |video|
           count += 1
+          # [custom fork] Videos tab never contains Shorts, so only members-only status is known
+          Invidious::Database::ChannelVideoFlags.upsert(video.id, nil, video.badges.members_only?)
           video = ChannelVideo.new({
             id:                 video.id,
             title:              video.title,

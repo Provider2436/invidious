@@ -268,6 +268,17 @@
                     <input name="unseen_only" id="unseen_only" type="checkbox" <% if preferences.unseen_only %>checked<% end %>>
                 </div>
 
+                <% # [custom fork] %>
+                <div class="pure-control-group">
+                    <label for="hide_shorts"><%= I18n.translate(locale, "preferences_hide_shorts_label") %></label>
+                    <input name="hide_shorts" id="hide_shorts" type="checkbox" <% if preferences.hide_shorts %>checked<% end %>>
+                </div>
+
+                <div class="pure-control-group">
+                    <label for="hide_members_only"><%= I18n.translate(locale, "preferences_hide_members_only_label") %></label>
+                    <input name="hide_members_only" id="hide_members_only" type="checkbox" <% if preferences.hide_members_only %>checked<% end %>>
+                </div>
+
                 <% if CONFIG.enable_user_notifications %>
                 <div class="pure-control-group">
                     <label for="notifications_only"><%= I18n.translate(locale, "preferences_notifications_only_label") %></label>

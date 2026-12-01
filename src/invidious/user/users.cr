@@ -31,9 +31,15 @@ module Invidious::User::Users
     notifications = Invidious::Database::Users.select_notifications(user)
     view_name = "subscriptions_#{sha256(user.email)}"
 
+    # [custom fork] Hide Shorts / members-only videos (see ChannelVideoFlags)
+    flags_filter = Invidious::Database::ChannelVideoFlags.feed_filter_condition(user.preferences, view_name)
+    where_flags = flags_filter ? "WHERE #{flags_filter}" : ""
+    and_flags = flags_filter ? "AND #{flags_filter}" : ""
+
     if user.preferences.notifications_only && !notifications.empty?
       # Only show notifications
       notifications = Invidious::Database::ChannelVideos.select(notifications)
+      notifications = Invidious::Database::ChannelVideoFlags.filter(notifications, user.preferences) # [custom fork]
       videos = [] of ChannelVideo
 
       notifications.sort_by!(&.published).reverse!
@@ -54,11 +60,11 @@ module Invidious::User::Users
           # Show latest video from a channel that a user hasn't watched
           # "unseen_only" isn't really correct here, more accurate would be "unwatched_only"
 
-          videos = PG_DB.query_all("SELECT DISTINCT ON (ucid) * FROM #{view_name} WHERE NOT id = ANY ($1::text[]) ORDER BY ucid, published DESC", user.watched, as: ChannelVideo)
+          videos = PG_DB.query_all("SELECT DISTINCT ON (ucid) * FROM #{view_name} WHERE NOT id = ANY ($1::text[]) #{and_flags} ORDER BY ucid, published DESC", user.watched, as: ChannelVideo)
         else
           # Show latest video from each channel
 
-          videos = PG_DB.query_all("SELECT DISTINCT ON (ucid) * FROM #{view_name} ORDER BY ucid, published DESC", as: ChannelVideo)
+          videos = PG_DB.query_all("SELECT DISTINCT ON (ucid) * FROM #{view_name} #{where_flags} ORDER BY ucid, published DESC", as: ChannelVideo)
         end
 
         videos.sort_by!(&.published).reverse!
@@ -66,11 +72,11 @@ module Invidious::User::Users
         if user.preferences.unseen_only
           # Only show unwatched
 
-          videos = PG_DB.query_all("SELECT * FROM #{view_name} WHERE NOT id = ANY ($1::text[]) ORDER BY published DESC LIMIT $2 OFFSET $3", user.watched, limit, offset, as: ChannelVideo)
+          videos = PG_DB.query_all("SELECT * FROM #{view_name} WHERE NOT id = ANY ($1::text[]) #{and_flags} ORDER BY published DESC LIMIT $2 OFFSET $3", user.watched, limit, offset, as: ChannelVideo)
         else
           # Sort subscriptions as normal
 
-          videos = PG_DB.query_all("SELECT * FROM #{view_name} ORDER BY published DESC LIMIT $1 OFFSET $2", limit, offset, as: ChannelVideo)
+          videos = PG_DB.query_all("SELECT * FROM #{view_name} #{where_flags} ORDER BY published DESC LIMIT $1 OFFSET $2", limit, offset, as: ChannelVideo)
         end
       end
 

@@ -139,6 +139,16 @@ module Invidious::Routes::PreferencesRoute
     unseen_only ||= "off"
     unseen_only = unseen_only == "on"
 
+    # [custom fork]
+    hide_shorts = env.params.body["hide_shorts"]?.try &.as(String)
+    hide_shorts ||= "off"
+    hide_shorts = hide_shorts == "on"
+
+    # [custom fork]
+    hide_members_only = env.params.body["hide_members_only"]?.try &.as(String)
+    hide_members_only ||= "off"
+    hide_members_only = hide_members_only == "on"
+
     notifications_only = env.params.body["notifications_only"]?.try &.as(String)
     notifications_only ||= "off"
     notifications_only = notifications_only == "on"
@@ -179,6 +189,8 @@ module Invidious::Routes::PreferencesRoute
       speed:                       speed,
       thin_mode:                   thin_mode,
       unseen_only:                 unseen_only,
+      hide_shorts:                 hide_shorts,       # [custom fork]
+      hide_members_only:           hide_members_only, # [custom fork]
       video_loop:                  video_loop,
       volume:                      volume,
       extend_desc:                 extend_desc,

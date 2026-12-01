@@ -150,6 +150,8 @@ private module Parsers
           badges |= VideoBadges::ThreeD
         when "CC"
           badges |= VideoBadges::ClosedCaptions
+        when "Members only" # [custom fork]
+          badges |= VideoBadges::MembersOnly
         when "Premium"
           # TODO: Potentially available as item_contents["topStandaloneBadge"]["metadataBadgeRenderer"]
           badges |= VideoBadges::Premium
@@ -713,6 +715,7 @@ private module Parsers
         published = nil
         view_count_text = nil
         premiere_timestamp = nil
+        members_only = false # [custom fork]
         # Contains the views of the video and the published time of the video.
         if (metadata_rows = metadata.dig("metadata", "contentMetadataViewModel", "metadataRows").try &.as_a)
           metadata_rows.each do |row|
@@ -720,6 +723,7 @@ private module Parsers
             # This videos are not hidden from the channel videos list.
             badges = row.dig?("badges").try &.as_a
             if badges.try &.any? { |item| item.dig?("badgeViewModel", "badgeStyle").try &.as_s == "BADGE_MEMBERS_ONLY" }
+              members_only = true # [custom fork]
               next
             end
 
@@ -760,7 +764,7 @@ private module Parsers
           premiere_timestamp: premiere_timestamp,
           author_verified:    false,
           author_thumbnail:   nil,
-          badges:             VideoBadges::None,
+          badges:             members_only ? VideoBadges::MembersOnly : VideoBadges::None, # [custom fork]
         })
         # If it's a playlist, it's content_type would be "LOCKUP_CONTENT_TYPE_PLAYLIST"
         # If it's a podcast, it's content_type would be "LOCKUP_CONTENT_TYPE_PODCAST"

@@ -445,6 +445,11 @@ module Invidious::Routes::Feeds
         })
 
         was_insert = Invidious::Database::ChannelVideos.insert(video, with_premiere_timestamp: true)
+
+        # [custom fork] Only trust a positive Shorts detection here; the channel refresh fixes the rest
+        if entry.xpath_node("default:link", namespaces).try &.["href"]?.try &.includes?("/shorts/")
+          Invidious::Database::ChannelVideoFlags.upsert(id, true, nil)
+        end
         if was_insert
           NOTIFICATION_CHANNEL.send(VideoNotification.from_video(video))
         end
