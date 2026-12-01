@@ -1,0 +1,120 @@
+# [custom fork] Merges upstream Invidious into the `custom` branch every day.
+#
+# - No upstream changes          -> nothing happens.
+# - Merge succeeds               -> pushed to `custom`, which rebuilds the Docker image.
+# - Merge conflicts              -> nothing is pushed, and a GitHub issue is opened
+#                                   so you can resolve the conflict by hand.
+#
+# Setup (once):
+#   1. Make `custom` the default branch of the fork (scheduled workflows only
+#      run from the default branch).
+#   2. Recommended: create a fine-grained Personal Access Token for this repo
+#      with "Contents: Read and write" and "Workflows: Read and write", and
+#      save it as the repository secret SYNC_TOKEN.
+#      Without it the default GITHUB_TOKEN is used, which cannot push merges
+#      that touch upstream's .github/workflows files.
+name: "[custom] Sync with upstream"
+
+on:
+  schedule:
+    - cron: "37 3 * * *" # every day at 03:37 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+env:
+  UPSTREAM_REPO: https://github.com/iv-org/invidious.git
+  # Upstream branch to follow. Invidious is developed as a rolling release on `master`.
+  UPSTREAM_BRANCH: master
+  CUSTOM_BRANCH: custom
+  HAS_SYNC_TOKEN: ${{ secrets.SYNC_TOKEN != '' }}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CUSTOM_BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream "$UPSTREAM_REPO"
+          git fetch --no-tags upstream "$UPSTREAM_BRANCH"
+
+          if git merge-base --is-ancestor "upstream/$UPSTREAM_BRANCH" HEAD; then
+            echo "Already up to date with upstream."
+            echo "status=up-to-date" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git merge --no-edit "upstream/$UPSTREAM_BRANCH"; then
+            git push origin "HEAD:$CUSTOM_BRANCH"
+            echo "status=merged" >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "conflicts<<EOF"
+              git diff --name-only --diff-filter=U
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            git merge --abort
+            echo "status=conflict" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Pushes made with GITHUB_TOKEN don't trigger other workflows, so start
+      # the image build explicitly in that case (a PAT push triggers it by itself).
+      - name: Trigger image build
+        if: steps.merge.outputs.status == 'merged' && env.HAS_SYNC_TOKEN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run custom-build-image.yml --ref "$CUSTOM_BRANCH"
+
+      - name: Open an issue about the merge conflict
+        if: steps.merge.outputs.status == 'conflict'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFLICTS: ${{ steps.merge.outputs.conflicts }}
+        run: |
+          title="Upstream sync failed: merge conflict"
+          existing=$(gh issue list 2>/dev/null --state open --search "\"$title\" in:title" --json number --jq '.[0].number' || true)
+          body=$(cat <<EOF
+          Merging \`$UPSTREAM_BRANCH\` from $UPSTREAM_REPO into \`$CUSTOM_BRANCH\` failed with conflicts in:
+
+          \`\`\`
+          $CONFLICTS
+          \`\`\`
+
+          Resolve locally:
+
+          \`\`\`sh
+          git checkout $CUSTOM_BRANCH
+          git pull
+          git fetch upstream
+          git merge upstream/$UPSTREAM_BRANCH
+          # fix the conflicts (search for "[custom fork]"), then:
+          git commit
+          git push
+          \`\`\`
+
+          Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EOF
+          )
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" \
+              || echo "::warning::Could not open an issue (are Issues enabled on this fork?)"
+          fi
+          echo "$body"
+          # Fail the run so GitHub also notifies you by e-mail.
+          exit 1
